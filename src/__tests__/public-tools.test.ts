@@ -52,6 +52,10 @@ describe("backend tool catalog", () => {
     expect(() => compilePublicTools(table([{ ...row, endpoint: { method: "POST", path } }]))).toThrow();
   });
 
+  it("reserves the handwritten waterfall tools so a catalog row cannot shadow them", () => {
+    expect(compilePublicTools(table(["enrich_waterfall", "get_waterfall_status"].map(name => ({ ...row, name }))))).toEqual([]);
+  });
+
   it("suppresses all legacy semantic aliases", () => {
     const names = ["enrich_person", "enrich_person_bulk", "enrich_company", "enrich_company_bulk", "get_usage_and_credits", "search_suggestions"];
     expect(compilePublicTools(table(names.map(name => ({ ...row, name }))))).toEqual([]);
@@ -130,7 +134,7 @@ describe("MCP registration", () => {
       await client.connect(clientTransport);
       try {
         const listed = await client.listTools();
-        expect(listed.tools).toHaveLength(9);
+        expect(listed.tools).toHaveLength(11);
         expect(listed.tools.filter(tool => tool.name === "get_account_info")).toHaveLength(1);
         expect(listed.tools.find(tool => tool.name === row.name)).not.toHaveProperty("endpoint");
         await client.callTool({ name: row.name, arguments: {} });
@@ -148,7 +152,7 @@ describe("MCP registration", () => {
     const [a, b] = InMemoryTransport.createLinkedPair();
     await server.connect(b); await client.connect(a);
     try {
-      expect((await client.listTools()).tools).toHaveLength(8);
+      expect((await client.listTools()).tools).toHaveLength(10);
       await client.callTool({ name: "get_account_info", arguments: {} });
       expect(fetch).toHaveBeenCalledOnce();
       expect(fetch.mock.calls[0][0]).toBe("https://api.example.test/account-information");
@@ -169,8 +173,8 @@ describe("MCP registration", () => {
     await server.connect(b); await client.connect(a);
     try {
       const listed = (await client.listTools()).tools;
-      expect(listed).toHaveLength(bindings.length + 8);
-      expect(new Set(listed.map(tool => tool.name)).size).toBe(bindings.length + 8);
+      expect(listed).toHaveLength(bindings.length + 10);
+      expect(new Set(listed.map(tool => tool.name)).size).toBe(bindings.length + 10);
       expect(listed.some(tool => tool.name === "get_usage_and_credits")).toBe(false);
       expect(listed.some(tool => tool.name === "get_account_info")).toBe(true);
     } finally { await client.close(); await server.close(); }

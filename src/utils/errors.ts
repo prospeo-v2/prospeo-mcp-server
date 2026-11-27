@@ -24,6 +24,10 @@ const ERROR_MESSAGES: Record<string, string> = {
   INTERNAL_ERROR: "Prospeo encountered an internal error. Please try again.",
   INVALID_API_KEY: "Invalid API key. Check your PROSPEO_API_KEY environment variable.",
   ACCOUNT_RESTRICTED: "Your account is currently restricted. Please contact support@prospeo.io.",
+  INVALID_REQUEST_KEY: "request_key must be 8-128 characters: letters, digits, '_', '-', '.', ':'.",
+  REQUEST_KEY_REUSED: "This request_key was already used with different inputs. Use a new key for a new request.",
+  JOB_NOT_FOUND: "No waterfall job with this job_id belongs to this API key.",
+  SERVICE_TEMPORARILY_UNAVAILABLE: "Prospeo is temporarily unavailable. Retry shortly with the same request_key.",
 };
 
 // ---------------------------------------------------------------------------
@@ -48,6 +52,10 @@ const ERROR_META: Record<string, ErrorMeta> = {
   INTERNAL_ERROR: { category: "api_server_error", severity: "high" },
   INVALID_API_KEY: { category: "configuration", severity: "critical" },
   ACCOUNT_RESTRICTED: { category: "api_client_error", severity: "critical" },
+  INVALID_REQUEST_KEY: { category: "validation", severity: "low" },
+  REQUEST_KEY_REUSED: { category: "validation", severity: "low" },
+  JOB_NOT_FOUND: { category: "api_client_error", severity: "low" },
+  SERVICE_TEMPORARILY_UNAVAILABLE: { category: "api_server_error", severity: "medium" },
 };
 
 // ---------------------------------------------------------------------------

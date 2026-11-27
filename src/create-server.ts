@@ -26,6 +26,8 @@ import {
   SearchSuggestionsSchema,
   BulkEnrichPersonSchema,
   BulkEnrichCompanySchema,
+  EnrichWaterfallSchema,
+  GetWaterfallStatusSchema,
 } from "./schemas.js";
 
 import { enrichPerson } from "./tools/enrich-person.js";
@@ -35,6 +37,7 @@ import { searchCompany } from "./tools/search-company.js";
 import { searchSuggestions } from "./tools/search-suggestions.js";
 import { bulkEnrichPerson } from "./tools/bulk-enrich-person.js";
 import { bulkEnrichCompany } from "./tools/bulk-enrich-company.js";
+import { enrichWaterfall, getWaterfallStatus } from "./tools/enrich-waterfall.js";
 
 import type { AccountInfoAPIResponse, ToolResult } from "./types.js";
 import { callPublicTool, type PublicTool } from "./public-tools.js";
@@ -122,6 +125,26 @@ const TOOLS: Tool[] = [
       "At least one positive (include) filter is required.",
     inputSchema: zodToJsonSchema(SearchCompanySchema) as Tool["inputSchema"],
     annotations: { title: "Search Companies", readOnlyHint: true, destructiveHint: false, openWorldHint: true },
+  },
+  {
+    name: "enrich_waterfall",
+    description:
+      "Find ONE person's verified EMAIL or MOBILE with the waterfall: Prospeo's own data first, then the team's configured providers (set in the Prospeo dashboard) until one returns a verified value. " +
+      "Works even when Prospeo cannot match the person. Provide type plus at least linkedin_url, email, person_id, or a name with company. " +
+      "Returns a job_id at once; the search runs in the background — call get_waterfall_status to read the result. " +
+      "Credits are charged only when a verified value is found, at the price of the provider that found it (plus the verification surcharge when the team verifies every email); a miss costs nothing. " +
+      "A value the team already paid for, or found again inside the reuse window, is free. " +
+      "After a timeout or network error, call again with the SAME request_key and inputs: you get the same job and are never charged twice.",
+    inputSchema: zodToJsonSchema(EnrichWaterfallSchema) as Tool["inputSchema"],
+    annotations: { title: "Enrich With Waterfall", readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+  },
+  {
+    name: "get_waterfall_status",
+    description:
+      "Read a job started by enrich_waterfall. Free and read-only — it never runs or charges anything. " +
+      "QUEUED/RUNNING include retry_after_seconds; COMPLETED includes found, value and credits_charged; FAILED includes failure_reason and credits_charged.",
+    inputSchema: zodToJsonSchema(GetWaterfallStatusSchema) as Tool["inputSchema"],
+    annotations: { title: "Waterfall Job Status", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   },
   {
     name: "get_account_info",
@@ -323,6 +346,48 @@ export function createMCPServer(apiKey: string, serverConfig: ServerConfig, publ
             };
           }
           const content = await searchCompany(client, parsed.data);
+          return { content: [content] };
+        }
+
+        case "enrich_waterfall": {
+          const parsed = EnrichWaterfallSchema.safeParse(args);
+          if (!parsed.success) {
+            return {
+              content: [
+                {
+                  type: "text",
+                  text: formatErrorText({
+                    message: `Invalid arguments: ${parsed.error.message}`,
+                    code: "VALIDATION_ERROR",
+                    category: "validation",
+                    severity: "low",
+                  }),
+                },
+              ],
+            };
+          }
+          const content = await enrichWaterfall(client, parsed.data);
+          return { content: [content] };
+        }
+
+        case "get_waterfall_status": {
+          const parsed = GetWaterfallStatusSchema.safeParse(args);
+          if (!parsed.success) {
+            return {
+              content: [
+                {
+                  type: "text",
+                  text: formatErrorText({
+                    message: `Invalid arguments: ${parsed.error.message}`,
+                    code: "VALIDATION_ERROR",
+                    category: "validation",
+                    severity: "low",
+                  }),
+                },
+              ],
+            };
+          }
+          const content = await getWaterfallStatus(client, parsed.data);
           return { content: [content] };
         }
 

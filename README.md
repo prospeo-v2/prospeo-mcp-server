@@ -95,7 +95,7 @@ each call retains its own authenticated key.
 
 The table covers enabled, implemented canonical server tools with public
 bindings, excluding internal helpers, browser tools, and legacy aliases. Coverage
-follows the backend catalog rather than a fixed tool count. The eight compatibility
+follows the backend catalog rather than a fixed tool count. The ten handwritten
 tools documented below remain available; canonical `get_usage_and_credits`
 remains available as `get_account_info`.
 
@@ -112,8 +112,8 @@ clients to present their own confirmation. Find Mobile uses normal member credit
 limits and returns a receipt and record link; the revealed phone value is read in
 the authenticated product. Thread search searches only the key owner's private chats.
 
-If the table cannot be fetched or validated, the server starts with the eight
-compatibility tools and records the degradation. Restart the MCP process after a
+If the table cannot be fetched or validated, the server starts with the ten
+handwritten tools and records the degradation. Restart the MCP process after a
 backend catalog release to load newly shipped tools. Coordinate backend, Assistant,
 and MCP availability in the same release window.
 
@@ -173,6 +173,34 @@ Search Prospeo's professional database using typed filters. Returns up to 25 res
 Search Prospeo's company database using typed filters. Returns up to 25 results per page. Costs 1 credit per page of results.
 
 **Filters include:** `company_industry`, `company_headcount_range`, `company_location_search`, `company_technology`, `company_revenue`, `company_funding`, `company_intent`, `company_icp`, `company_lookalike`, `company_key_execs`, `company_website_traffic`, `company_integrations`, and more.
+
+### enrich_waterfall
+
+Find one person's verified `EMAIL` or `MOBILE` with the waterfall: Prospeo's own data first, then the
+providers the team configured in the Prospeo dashboard, until one returns a verified value. It works for
+people Prospeo cannot match. Calls `POST /enrich-waterfall` and returns a `job_id` immediately; the search
+runs in the background, so a slow provider never holds the MCP call open.
+
+**Input:** `type` (`EMAIL` or `MOBILE`) plus at least one of `linkedin_url`, `email`, `person_id`, or a
+name (`full_name`, or `first_name` + `last_name`) with `company_name`, `company_website` or
+`company_linkedin_url`. Unknown fields are refused.
+
+**Credits:** charged only when a verified value is found, at the price of the provider that found it,
+plus the email verification surcharge when the team verifies every found email. A miss is free. A value
+the team already paid for, or found again for the same inputs inside the reuse window, is free.
+
+**Retries:** `request_key` is the idempotency key. When omitted, the server derives it from `type` and the
+identifiers and returns it. After a timeout or network error, call again with the same `request_key` and
+inputs: the existing job is returned and nothing is charged twice. The same key with different inputs is
+refused (`REQUEST_KEY_REUSED`).
+
+### get_waterfall_status
+
+Read a job started by `enrich_waterfall` (`POST /enrich-waterfall-status`). Free and read-only.
+`QUEUED`/`RUNNING` include `retry_after_seconds`; `COMPLETED` includes `found`, `value` and
+`credits_charged`; `FAILED` includes `failure_reason` and `credits_charged`. `credits_charged: null`
+means the charge could not be read right now, not zero. A job is readable only with the API key of the
+user who started it.
 
 ### get_account_info
 

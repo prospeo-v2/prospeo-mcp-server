@@ -11,6 +11,7 @@ const legacyNames = new Set([
   "enrich_person", "enrich_person_bulk", "bulk_enrich_person", "enrich_company",
   "enrich_company_bulk", "bulk_enrich_company", "get_usage_and_credits",
   "get_account_info", "search_suggestions", "search_person", "search_company",
+  "enrich_waterfall", "get_waterfall_status",
 ]);
 const internalNames = new Set([
   "get_product_help", "navigate", "open_modal", "elicit_user", "render_ui", "show_download", "mailbox_setup",
