@@ -26,7 +26,23 @@ Connect directly to Prospeo's hosted MCP server — no installation needed.
 https://mcp.prospeo.io
 ```
 
-Authentication is handled via OAuth or by passing your API key in the `X-KEY` header. Supported by Claude.ai, Claude Desktop, and other remote MCP clients.
+Authentication is handled via OAuth or by passing your API key in the `X-KEY` header. Supported by Claude.ai, Claude Desktop, Cursor, and other remote MCP clients.
+
+#### Cursor
+
+Install the Prospeo plugin from the Cursor Marketplace, or [add the server to Cursor in one click](https://cursor.com/install-mcp?name=prospeo&config=eyJ1cmwiOiJodHRwczovL21jcC5wcm9zcGVvLmlvIn0=). To add it by hand, put this in `~/.cursor/mcp.json` (all projects) or `.cursor/mcp.json` (one project):
+
+```json
+{
+  "mcpServers": {
+    "prospeo": {
+      "url": "https://mcp.prospeo.io"
+    }
+  }
+}
+```
+
+Cursor opens a browser window to sign in to Prospeo the first time you use the server. To use an API key instead, add `"headers": { "X-KEY": "your_api_key" }` next to `url`.
 
 ### Option 2: Local via npx
 
@@ -221,7 +237,7 @@ Check your Prospeo account status — credits remaining, plan name, renewal date
 
 The hosted server supports two authentication methods:
 
-1. **OAuth 2.0** — Used by Claude.ai and Claude Desktop. The OAuth consent flow is handled automatically when connecting through the MCP directory.
+1. **OAuth 2.0** — Used by Claude.ai, Claude Desktop, and Cursor. The OAuth consent flow is handled automatically when connecting through the MCP directory or the Cursor plugin.
 2. **API Key header** — Pass your API key in the `X-KEY` header for direct programmatic access.
 
 ### Local server (stdio mode)
