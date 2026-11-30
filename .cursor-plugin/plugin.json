@@ -1,0 +1,23 @@
+{
+  "name": "prospeo",
+  "displayName": "Prospeo",
+  "description": "Search and enrich B2B people and companies from Cursor: verified professional emails, mobile numbers, and company profiles with headcount, industry, revenue, tech stack, and funding.",
+  "author": {
+    "name": "Prospeo",
+    "email": "support@prospeo.io"
+  },
+  "homepage": "https://prospeo.io/mcp-docs",
+  "repository": "https://github.com/prospeo-v2/prospeo-mcp-server",
+  "license": "MIT",
+  "keywords": [
+    "prospeo",
+    "mcp",
+    "b2b",
+    "sales",
+    "prospecting",
+    "lead-enrichment",
+    "email-finder",
+    "company-data"
+  ],
+  "logo": "assets/logo.svg"
+}
