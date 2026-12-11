@@ -244,9 +244,15 @@ The hosted server supports two authentication methods:
 
 Pass your API key via the `PROSPEO_API_KEY` environment variable. The server validates the key on startup and exits with a clear error if it's missing.
 
-## Privacy Policy
+## Data Sources, Legal Basis & Privacy
 
-See our privacy policy: [https://prospeo.io/privacy-policy](https://prospeo.io/privacy-policy)
+Prospeo provides professional B2B contact and company data only.
+
+- **Data sources:** Prospeo's B2B dataset is compiled from public web sources (company websites, public directories, and public professional profiles), licensed third-party data partners, and customer/crowdsourced contributions, and is continuously verified and refreshed.
+- **Legal basis:** Prospeo processes professional B2B contact data as an independent data controller on the legal basis of **legitimate interests** under GDPR / UK GDPR (Art. 6(1)(f)), with transparency notice under Art. 14(5)(b) and support for the right to object (Art. 21), erasure, and applicable U.S. state privacy rights (including CCPA/CPRA).
+- **Opt-out & data removal:** Any listed individual can request removal of their profile at any time via our self-service opt-out form at [https://prospeo.io/optout](https://prospeo.io/optout) or by emailing [privacy@prospeo.io](mailto:privacy@prospeo.io) (EU/UK GDPR representative: [gdpr-rep@prospeo.io](mailto:gdpr-rep@prospeo.io)). After verification, we remove the profile from our active dataset and add the contact details to a global suppression list to prevent re-addition.
+
+See our full [Privacy Policy](https://prospeo.io/privacy-policy) and [Trust Center](https://prospeo.io/trust-center-legal-GDPR).
 
 ## Support
 
