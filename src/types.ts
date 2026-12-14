@@ -278,3 +278,25 @@ export interface BulkEnrichCompanyAPIResponse extends ProspeoAPIResponse {
   invalid_datapoints?: BulkEnrichCompanyInvalid[];
   total_cost?: number;
 }
+
+// ---------------------------------------------------------------------------
+// /enrich-waterfall and /enrich-waterfall-status
+// ---------------------------------------------------------------------------
+
+export type WaterfallJobStatus = "QUEUED" | "RUNNING" | "COMPLETED" | "FAILED";
+
+export interface EnrichWaterfallAPIResponse extends ProspeoAPIResponse {
+  job_id?: string;
+  status?: WaterfallJobStatus;
+}
+
+export interface WaterfallStatusAPIResponse extends ProspeoAPIResponse {
+  job_id?: string;
+  status?: WaterfallJobStatus;
+  type?: "EMAIL" | "MOBILE";
+  found?: boolean;
+  value?: string | null;
+  credits_charged?: number | null;
+  retry_after_seconds?: number;
+  failure_reason?: string;
+}

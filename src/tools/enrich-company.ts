@@ -48,7 +48,7 @@ export async function enrichCompany(
   }
 
   if (response.error) {
-    const error = buildApiError(response.error_code ?? "UNKNOWN", response.filter_error);
+    const error = buildApiError(response.error_code ?? "UNKNOWN", response.filter_error, "company");
     logger.warn("enrich_company: API returned error", { error_code: response.error_code });
     return { type: "text", text: formatErrorText(error) };
   }

@@ -185,6 +185,28 @@ describe("bulkEnrichPerson", () => {
     expect(parsed.data.matched[0].free_enrichment).toBe(true);
     expect(parsed.data.matched[0].identifier).toBe("abc123");
   });
+
+  it("omits free_enrichment when the backend bulk response does not include it", async () => {
+    const client = mockClient({
+      error: false,
+      matched: [
+        {
+          identifier: "abc123",
+          person: { person_id: "abc123", first_name: "Alice", job_history: [], skills: [] },
+          company: { company_id: "c1", name: "Acme" },
+        },
+      ],
+      not_matched: [],
+      invalid_datapoints: [],
+      total_cost: 0,
+    });
+
+    const result = await bulkEnrichPerson(client, { data: [{ person_id: "abc123" }] });
+    const parsed = JSON.parse(result.text);
+
+    expect("free_enrichment" in parsed.data.matched[0]).toBe(false);
+    expect(parsed.data.total_cost).toBe(0);
+  });
 });
 
 // ─── Test 8: bulkEnrichCompany identifier default and full profile passthrough ─
@@ -242,6 +264,17 @@ describe("bulkEnrichCompany", () => {
     expect(parsed.data.matched[0].company.technology).toEqual({ primary: ["React", "AWS"] });
     expect(parsed.data.matched[0].company.funding.total_raised).toBe(50000000);
     expect(parsed.data.matched[0].company.attributes.has_soc2).toBe(true);
+  });
+
+  it("returns company-specific guidance on INVALID_DATAPOINTS", async () => {
+    const client = mockClient({ error: true, error_code: "INVALID_DATAPOINTS" });
+    const result = await enrichCompany(client, {});
+    const parsed = JSON.parse(result.text);
+
+    expect(parsed.success).toBe(false);
+    expect(parsed.error.code).toBe("INVALID_DATAPOINTS");
+    expect(parsed.error.message).toContain("company_website");
+    expect(parsed.error.message).not.toContain("full_name");
   });
 
   it("rejects more than 25 records", () => {

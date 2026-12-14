@@ -47,14 +47,14 @@ export async function bulkEnrichCompany(
   }
 
   if (response.error) {
-    const error = buildApiError(response.error_code ?? "UNKNOWN", response.filter_error);
+    const error = buildApiError(response.error_code ?? "UNKNOWN", response.filter_error, "company");
     logger.warn("bulk_enrich_company: API returned error", { error_code: response.error_code });
     return { type: "text", text: formatErrorText(error) };
   }
 
   const matched = (response.matched ?? []).map((m) => ({
     identifier: m.identifier,
-    free_enrichment: m.free_enrichment ?? false,
+    ...(typeof m.free_enrichment === "boolean" ? { free_enrichment: m.free_enrichment } : {}),
     company: m.company ?? null,
   }));
 

@@ -16,7 +16,7 @@ import { zodToJsonSchema } from "zod-to-json-schema";
 import type { ProspeoConfig, ServerConfig } from "./config/index.js";
 import { ProspeoAPIClient } from "./utils/api-client.js";
 import { logger } from "./utils/logger.js";
-import { buildUnexpectedError, formatErrorText } from "./utils/errors.js";
+import { buildApiError, buildUnexpectedError, formatErrorText } from "./utils/errors.js";
 
 import {
   EnrichPersonSchema,
@@ -26,6 +26,8 @@ import {
   SearchSuggestionsSchema,
   BulkEnrichPersonSchema,
   BulkEnrichCompanySchema,
+  EnrichWaterfallSchema,
+  GetWaterfallStatusSchema,
 } from "./schemas.js";
 
 import { enrichPerson } from "./tools/enrich-person.js";
@@ -35,6 +37,7 @@ import { searchCompany } from "./tools/search-company.js";
 import { searchSuggestions } from "./tools/search-suggestions.js";
 import { bulkEnrichPerson } from "./tools/bulk-enrich-person.js";
 import { bulkEnrichCompany } from "./tools/bulk-enrich-company.js";
+import { enrichWaterfall, getWaterfallStatus } from "./tools/enrich-waterfall.js";
 
 import type { AccountInfoAPIResponse, ToolResult } from "./types.js";
 import { callPublicTool, type PublicTool } from "./public-tools.js";
@@ -73,7 +76,7 @@ const TOOLS: Tool[] = [
       "Enrich up to 25 people in ONE call — the canonical follow-up to search_person. " +
       "Pass each search result's person_id as a record; the matched.identifier in the response equals that person_id so you can stitch results back to the original list. " +
       "Per-record cost is identical to enrich_person (1 credit per matched email, 10 per matched email+mobile). " +
-      "Response also includes free_enrichment per record so you can attribute credit consumption. " +
+      "Check total_cost in the response for total credits deducted (records enriched within 90 days are deduplicated for free). " +
       "Returns a compact response per record (no job_history, no skills, abbreviated company summary) — use enrich_person if you need the full profile for a specific person. " +
       "For >25 records, call this multiple times — do not auto-batch.",
     inputSchema: zodToJsonSchema(BulkEnrichPersonSchema) as Tool["inputSchema"],
@@ -124,6 +127,26 @@ const TOOLS: Tool[] = [
     annotations: { title: "Search Companies", readOnlyHint: true, destructiveHint: false, openWorldHint: true },
   },
   {
+    name: "enrich_waterfall",
+    description:
+      "Find ONE person's verified EMAIL or MOBILE with the waterfall: Prospeo's own data first, then the team's configured providers (set in the Prospeo dashboard) until one returns a verified value. " +
+      "Works even when Prospeo cannot match the person. Provide type plus at least linkedin_url, email, person_id, or a name with company. " +
+      "Returns a job_id at once; the search runs in the background — call get_waterfall_status to read the result. " +
+      "Credits are charged only when a verified value is found, at the price of the provider that found it (plus the verification surcharge when the team verifies every email); a miss costs nothing. " +
+      "A value the team already paid for, or found again inside the reuse window, is free. " +
+      "After a timeout or network error, call again with the SAME request_key and inputs: you get the same job and are never charged twice.",
+    inputSchema: zodToJsonSchema(EnrichWaterfallSchema) as Tool["inputSchema"],
+    annotations: { title: "Enrich With Waterfall", readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+  },
+  {
+    name: "get_waterfall_status",
+    description:
+      "Read a job started by enrich_waterfall. Free and read-only — it never runs or charges anything. " +
+      "QUEUED/RUNNING include retry_after_seconds; COMPLETED includes found, value and credits_charged; FAILED includes failure_reason and credits_charged.",
+    inputSchema: zodToJsonSchema(GetWaterfallStatusSchema) as Tool["inputSchema"],
+    annotations: { title: "Waterfall Job Status", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  },
+  {
     name: "get_account_info",
     description:
       "Check your Prospeo account status — credits remaining, plan name, renewal date, and team size. " +
@@ -148,6 +171,37 @@ const TOOLS: Tool[] = [
  * @param serverConfig - Server-level config (base URL, timeout, log level)
  * @returns A ready-to-connect MCP Server
  */
+const NON_ERROR_CODES = new Set(["NO_MATCH", "NO_RESULTS"]);
+
+function toCoreCallResult(content: { type: "text"; text: string }) {
+  try {
+    const parsed = JSON.parse(content.text) as { success?: boolean; error?: { code?: string } };
+    if (parsed && parsed.success === false && !NON_ERROR_CODES.has(parsed.error?.code ?? "")) {
+      return { isError: true, content: [content] };
+    }
+  } catch {
+    // Non-JSON text: leave isError unset.
+  }
+  return { content: [content] };
+}
+
+function validationErrorResult(message: string) {
+  return {
+    isError: true,
+    content: [
+      {
+        type: "text" as const,
+        text: formatErrorText({
+          message: `Invalid arguments: ${message}`,
+          code: "VALIDATION_ERROR",
+          category: "validation",
+          severity: "low",
+        }),
+      },
+    ],
+  };
+}
+
 export function createMCPServer(apiKey: string, serverConfig: ServerConfig, publicTools: readonly PublicTool[] = []): Server {
   const config: ProspeoConfig = { apiKey, ...serverConfig };
   const client = new ProspeoAPIClient(config);
@@ -181,149 +235,56 @@ export function createMCPServer(apiKey: string, serverConfig: ServerConfig, publ
       switch (name) {
         case "search_suggestions": {
           const parsed = SearchSuggestionsSchema.safeParse(args);
-          if (!parsed.success) {
-            return {
-              content: [
-                {
-                  type: "text",
-                  text: formatErrorText({
-                    message: `Invalid arguments: ${parsed.error.message}`,
-                    code: "VALIDATION_ERROR",
-                    category: "validation",
-                    severity: "low",
-                  }),
-                },
-              ],
-            };
-          }
-          const content = await searchSuggestions(client, parsed.data);
-          return { content: [content] };
+          if (!parsed.success) return validationErrorResult(parsed.error.message);
+          return toCoreCallResult(await searchSuggestions(client, parsed.data));
         }
 
         case "enrich_person": {
           const parsed = EnrichPersonSchema.safeParse(args);
-          if (!parsed.success) {
-            return {
-              content: [
-                {
-                  type: "text",
-                  text: formatErrorText({
-                    message: `Invalid arguments: ${parsed.error.message}`,
-                    code: "VALIDATION_ERROR",
-                    category: "validation",
-                    severity: "low",
-                  }),
-                },
-              ],
-            };
-          }
-          const content = await enrichPerson(client, parsed.data);
-          return { content: [content] };
+          if (!parsed.success) return validationErrorResult(parsed.error.message);
+          return toCoreCallResult(await enrichPerson(client, parsed.data));
         }
 
         case "bulk_enrich_person": {
           const parsed = BulkEnrichPersonSchema.safeParse(args);
-          if (!parsed.success) {
-            return {
-              content: [
-                {
-                  type: "text",
-                  text: formatErrorText({
-                    message: `Invalid arguments: ${parsed.error.message}`,
-                    code: "VALIDATION_ERROR",
-                    category: "validation",
-                    severity: "low",
-                  }),
-                },
-              ],
-            };
-          }
-          const content = await bulkEnrichPerson(client, parsed.data);
-          return { content: [content] };
+          if (!parsed.success) return validationErrorResult(parsed.error.message);
+          return toCoreCallResult(await bulkEnrichPerson(client, parsed.data));
         }
 
         case "enrich_company": {
           const parsed = EnrichCompanySchema.safeParse(args);
-          if (!parsed.success) {
-            return {
-              content: [
-                {
-                  type: "text",
-                  text: formatErrorText({
-                    message: `Invalid arguments: ${parsed.error.message}`,
-                    code: "VALIDATION_ERROR",
-                    category: "validation",
-                    severity: "low",
-                  }),
-                },
-              ],
-            };
-          }
-          const content = await enrichCompany(client, parsed.data);
-          return { content: [content] };
+          if (!parsed.success) return validationErrorResult(parsed.error.message);
+          return toCoreCallResult(await enrichCompany(client, parsed.data));
         }
 
         case "bulk_enrich_company": {
           const parsed = BulkEnrichCompanySchema.safeParse(args);
-          if (!parsed.success) {
-            return {
-              content: [
-                {
-                  type: "text",
-                  text: formatErrorText({
-                    message: `Invalid arguments: ${parsed.error.message}`,
-                    code: "VALIDATION_ERROR",
-                    category: "validation",
-                    severity: "low",
-                  }),
-                },
-              ],
-            };
-          }
-          const content = await bulkEnrichCompany(client, parsed.data);
-          return { content: [content] };
+          if (!parsed.success) return validationErrorResult(parsed.error.message);
+          return toCoreCallResult(await bulkEnrichCompany(client, parsed.data));
         }
 
         case "search_person": {
           const parsed = SearchPersonSchema.safeParse(args);
-          if (!parsed.success) {
-            return {
-              content: [
-                {
-                  type: "text",
-                  text: formatErrorText({
-                    message: `Invalid arguments: ${parsed.error.message}`,
-                    code: "VALIDATION_ERROR",
-                    category: "validation",
-                    severity: "low",
-                  }),
-                },
-              ],
-            };
-          }
-          const content = await searchPerson(client, parsed.data);
-          return { content: [content] };
+          if (!parsed.success) return validationErrorResult(parsed.error.message);
+          return toCoreCallResult(await searchPerson(client, parsed.data));
         }
 
         case "search_company": {
           const parsed = SearchCompanySchema.safeParse(args);
-          if (!parsed.success) {
-            return {
-              content: [
-                {
-                  type: "text",
-                  text: formatErrorText({
-                    message: `Invalid arguments: ${parsed.error.message}`,
-                    code: "VALIDATION_ERROR",
-                    category: "validation",
-                    severity: "low",
-                  }),
-                },
-              ],
-            };
-          }
-          const content = await searchCompany(client, parsed.data);
-          return { content: [content] };
+          if (!parsed.success) return validationErrorResult(parsed.error.message);
+          return toCoreCallResult(await searchCompany(client, parsed.data));
+        }
+
+        case "enrich_waterfall": {
+          const parsed = EnrichWaterfallSchema.safeParse(args);
+          if (!parsed.success) return validationErrorResult(parsed.error.message);
+          return toCoreCallResult(await enrichWaterfall(client, parsed.data));
+        }
+
+        case "get_waterfall_status": {
+          const parsed = GetWaterfallStatusSchema.safeParse(args);
+          if (!parsed.success) return validationErrorResult(parsed.error.message);
+          return toCoreCallResult(await getWaterfallStatus(client, parsed.data));
         }
 
         case "get_account_info": {
@@ -333,20 +294,16 @@ export function createMCPServer(apiKey: string, serverConfig: ServerConfig, publ
           } catch (err) {
             const error = buildUnexpectedError(err);
             logger.error("get_account_info: network error", { error });
-            return { content: [{ type: "text", text: formatErrorText(error) }] };
+            return { isError: true, content: [{ type: "text", text: formatErrorText(error) }] };
           }
 
           if (response.error) {
             return {
+              isError: true,
               content: [
                 {
                   type: "text",
-                  text: formatErrorText({
-                    message: "Failed to retrieve account information. Check your API key.",
-                    code: response.error_code ?? "UNKNOWN",
-                    category: "configuration",
-                    severity: "high",
-                  }),
+                  text: formatErrorText(buildApiError(response.error_code ?? "UNKNOWN")),
                 },
               ],
             };
@@ -359,6 +316,7 @@ export function createMCPServer(apiKey: string, serverConfig: ServerConfig, publ
 
         default:
           return {
+            isError: true,
             content: [
               {
                 type: "text",
@@ -375,7 +333,7 @@ export function createMCPServer(apiKey: string, serverConfig: ServerConfig, publ
     } catch (err) {
       const error = buildUnexpectedError(err);
       logger.error(`Tool ${name} threw unexpectedly`, { error });
-      return { content: [{ type: "text", text: formatErrorText(error) }] };
+      return { isError: true, content: [{ type: "text", text: formatErrorText(error) }] };
     }
   });
 

@@ -1180,3 +1180,58 @@ export const SearchCompanySchema = z
   );
 
 export type SearchCompanyInput = z.input<typeof SearchCompanySchema>;
+
+// ---------------------------------------------------------------------------
+// enrich_waterfall / get_waterfall_status
+// ---------------------------------------------------------------------------
+
+/** The person identifiers /enrich-waterfall accepts in its `data` object, and nothing else. */
+export const WATERFALL_IDENTIFIER_FIELDS = [
+  "linkedin_url",
+  "email",
+  "person_id",
+  "first_name",
+  "last_name",
+  "full_name",
+  "company_name",
+  "company_website",
+  "company_linkedin_url",
+] as const;
+
+export const EnrichWaterfallSchema = z
+  .object({
+    type: z.enum(["EMAIL", "MOBILE"]).describe("Which datapoint to find: EMAIL or MOBILE. One per job."),
+    linkedin_url: z.string().optional().describe("LinkedIn profile URL, e.g. https://www.linkedin.com/in/johndoe"),
+    email: z.string().optional().describe("A known email for the person (useful when looking for a MOBILE)"),
+    person_id: z.string().optional().describe("Prospeo person_id from a prior search_person result"),
+    first_name: z.string().optional().describe("Person's first name"),
+    last_name: z.string().optional().describe("Person's last name"),
+    full_name: z.string().optional().describe("Person's full name"),
+    company_name: z.string().optional().describe("Current employer name"),
+    company_website: z.string().optional().describe("Current employer website or domain, e.g. acme.com"),
+    company_linkedin_url: z.string().optional().describe("Current employer LinkedIn URL"),
+    request_key: z
+      .string()
+      .regex(/^[A-Za-z0-9_.:-]{8,128}$/)
+      .optional()
+      .describe(
+        "Idempotency key (8-128 chars: letters, digits, _ - . :). Reuse the SAME key when retrying after a timeout or network error: " +
+          "the same key and inputs return the same job and are never charged twice. Omit it to use a key derived from type + identifiers."
+      ),
+  })
+  .strict()
+  .describe(
+    "Start a waterfall search for ONE person's verified EMAIL or MOBILE: Prospeo's own data first, then the team's configured waterfall providers for a miss. " +
+      "Works for people Prospeo cannot match. Returns a job_id immediately; call get_waterfall_status to read the result."
+  );
+
+export type EnrichWaterfallInput = z.input<typeof EnrichWaterfallSchema>;
+
+export const GetWaterfallStatusSchema = z
+  .object({
+    job_id: z.string().min(1).describe("The job_id returned by enrich_waterfall"),
+  })
+  .strict()
+  .describe("Read a waterfall job's status and, once COMPLETED, its result. Free and read-only.");
+
+export type GetWaterfallStatusInput = z.input<typeof GetWaterfallStatusSchema>;
