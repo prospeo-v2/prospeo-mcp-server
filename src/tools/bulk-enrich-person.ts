@@ -91,7 +91,7 @@ export async function bulkEnrichPerson(
 
   const matched = (response.matched ?? []).map((m) => ({
     identifier: m.identifier,
-    free_enrichment: m.free_enrichment ?? false,
+    ...(typeof m.free_enrichment === "boolean" ? { free_enrichment: m.free_enrichment } : {}),
     person: m.person ? compactPerson(m.person) : null,
     company: m.company ? compactCompany(m.company) : null,
   }));

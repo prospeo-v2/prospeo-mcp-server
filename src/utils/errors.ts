@@ -13,7 +13,8 @@ import type { ErrorCategory, ErrorSeverity, ProspeoError } from "../types.js";
 
 const ERROR_MESSAGES: Record<string, string> = {
   INSUFFICIENT_CREDITS: "Your Prospeo account has insufficient credits. Please upgrade your plan or wait for the next billing cycle.",
-  INVALID_DATAPOINTS: "The data provided is invalid or insufficient to perform enrichment. Provide at least one identifying field (linkedin_url, email, or full_name + company).",
+  INVALID_DATAPOINTS: "The data provided is invalid or insufficient to perform enrichment. Provide at least one identifying field (linkedin_url, email, person_id, or full_name + company).",
+  INVALID_COMPANY_DATAPOINTS: "The data provided is invalid or insufficient to perform company enrichment. Provide at least one identifying field (company_website, company_linkedin_url, company_name, or company_id).",
   INVALID_REQUEST: "The request is malformed. Check that all required fields are present and correctly formatted.",
   INVALID_FILTERS: "One or more search filters are invalid. Check the filter names and values.",
   PLAN_REQUIRED: "One or more filters in the request require a higher Prospeo plan. Remove the gated filters or upgrade the account to run this search.",
@@ -22,7 +23,7 @@ const ERROR_MESSAGES: Record<string, string> = {
   NO_MATCH: "No record could be matched for the provided input. Try adding more identifying fields.",
   NO_RESULTS: "No results matched the provided search filters.",
   INTERNAL_ERROR: "Prospeo encountered an internal error. Please try again.",
-  INVALID_API_KEY: "Invalid API key. Check your PROSPEO_API_KEY environment variable.",
+  INVALID_API_KEY: "Invalid API key. Check your X-KEY header or PROSPEO_API_KEY environment variable.",
   ACCOUNT_RESTRICTED: "Your account is currently restricted. Please contact support@prospeo.io.",
   INVALID_REQUEST_KEY: "request_key must be 8-128 characters: letters, digits, '_', '-', '.', ':'.",
   REQUEST_KEY_REUSED: "This request_key was already used with different inputs. Use a new key for a new request.",
@@ -66,9 +67,10 @@ const ERROR_META: Record<string, ErrorMeta> = {
  * Build a ProspeoError from an API error_code string.
  * Falls back to sensible defaults for unknown codes.
  */
-export function buildApiError(errorCode: string, filterError?: string): ProspeoError {
+export function buildApiError(errorCode: string, filterError?: string, entity: "person" | "company" = "person"): ProspeoError {
   const meta = ERROR_META[errorCode] ?? { category: "unknown" as ErrorCategory, severity: "medium" as ErrorSeverity };
-  const baseMessage = ERROR_MESSAGES[errorCode] ?? `API error: ${errorCode}`;
+  const messageKey = errorCode === "INVALID_DATAPOINTS" && entity === "company" ? "INVALID_COMPANY_DATAPOINTS" : errorCode;
+  const baseMessage = ERROR_MESSAGES[messageKey] ?? `API error: ${errorCode}`;
   const message = filterError ? `${baseMessage} Detail: ${filterError}` : baseMessage;
 
   return { message, code: errorCode, ...meta };

@@ -16,7 +16,7 @@ import { zodToJsonSchema } from "zod-to-json-schema";
 import type { ProspeoConfig, ServerConfig } from "./config/index.js";
 import { ProspeoAPIClient } from "./utils/api-client.js";
 import { logger } from "./utils/logger.js";
-import { buildUnexpectedError, formatErrorText } from "./utils/errors.js";
+import { buildApiError, buildUnexpectedError, formatErrorText } from "./utils/errors.js";
 
 import {
   EnrichPersonSchema,
@@ -76,7 +76,7 @@ const TOOLS: Tool[] = [
       "Enrich up to 25 people in ONE call — the canonical follow-up to search_person. " +
       "Pass each search result's person_id as a record; the matched.identifier in the response equals that person_id so you can stitch results back to the original list. " +
       "Per-record cost is identical to enrich_person (1 credit per matched email, 10 per matched email+mobile). " +
-      "Response also includes free_enrichment per record so you can attribute credit consumption. " +
+      "Check total_cost in the response for total credits deducted (records enriched within 90 days are deduplicated for free). " +
       "Returns a compact response per record (no job_history, no skills, abbreviated company summary) — use enrich_person if you need the full profile for a specific person. " +
       "For >25 records, call this multiple times — do not auto-batch.",
     inputSchema: zodToJsonSchema(BulkEnrichPersonSchema) as Tool["inputSchema"],
@@ -171,6 +171,37 @@ const TOOLS: Tool[] = [
  * @param serverConfig - Server-level config (base URL, timeout, log level)
  * @returns A ready-to-connect MCP Server
  */
+const NON_ERROR_CODES = new Set(["NO_MATCH", "NO_RESULTS"]);
+
+function toCoreCallResult(content: { type: "text"; text: string }) {
+  try {
+    const parsed = JSON.parse(content.text) as { success?: boolean; error?: { code?: string } };
+    if (parsed && parsed.success === false && !NON_ERROR_CODES.has(parsed.error?.code ?? "")) {
+      return { isError: true, content: [content] };
+    }
+  } catch {
+    // Non-JSON text: leave isError unset.
+  }
+  return { content: [content] };
+}
+
+function validationErrorResult(message: string) {
+  return {
+    isError: true,
+    content: [
+      {
+        type: "text" as const,
+        text: formatErrorText({
+          message: `Invalid arguments: ${message}`,
+          code: "VALIDATION_ERROR",
+          category: "validation",
+          severity: "low",
+        }),
+      },
+    ],
+  };
+}
+
 export function createMCPServer(apiKey: string, serverConfig: ServerConfig, publicTools: readonly PublicTool[] = []): Server {
   const config: ProspeoConfig = { apiKey, ...serverConfig };
   const client = new ProspeoAPIClient(config);
@@ -204,191 +235,56 @@ export function createMCPServer(apiKey: string, serverConfig: ServerConfig, publ
       switch (name) {
         case "search_suggestions": {
           const parsed = SearchSuggestionsSchema.safeParse(args);
-          if (!parsed.success) {
-            return {
-              content: [
-                {
-                  type: "text",
-                  text: formatErrorText({
-                    message: `Invalid arguments: ${parsed.error.message}`,
-                    code: "VALIDATION_ERROR",
-                    category: "validation",
-                    severity: "low",
-                  }),
-                },
-              ],
-            };
-          }
-          const content = await searchSuggestions(client, parsed.data);
-          return { content: [content] };
+          if (!parsed.success) return validationErrorResult(parsed.error.message);
+          return toCoreCallResult(await searchSuggestions(client, parsed.data));
         }
 
         case "enrich_person": {
           const parsed = EnrichPersonSchema.safeParse(args);
-          if (!parsed.success) {
-            return {
-              content: [
-                {
-                  type: "text",
-                  text: formatErrorText({
-                    message: `Invalid arguments: ${parsed.error.message}`,
-                    code: "VALIDATION_ERROR",
-                    category: "validation",
-                    severity: "low",
-                  }),
-                },
-              ],
-            };
-          }
-          const content = await enrichPerson(client, parsed.data);
-          return { content: [content] };
+          if (!parsed.success) return validationErrorResult(parsed.error.message);
+          return toCoreCallResult(await enrichPerson(client, parsed.data));
         }
 
         case "bulk_enrich_person": {
           const parsed = BulkEnrichPersonSchema.safeParse(args);
-          if (!parsed.success) {
-            return {
-              content: [
-                {
-                  type: "text",
-                  text: formatErrorText({
-                    message: `Invalid arguments: ${parsed.error.message}`,
-                    code: "VALIDATION_ERROR",
-                    category: "validation",
-                    severity: "low",
-                  }),
-                },
-              ],
-            };
-          }
-          const content = await bulkEnrichPerson(client, parsed.data);
-          return { content: [content] };
+          if (!parsed.success) return validationErrorResult(parsed.error.message);
+          return toCoreCallResult(await bulkEnrichPerson(client, parsed.data));
         }
 
         case "enrich_company": {
           const parsed = EnrichCompanySchema.safeParse(args);
-          if (!parsed.success) {
-            return {
-              content: [
-                {
-                  type: "text",
-                  text: formatErrorText({
-                    message: `Invalid arguments: ${parsed.error.message}`,
-                    code: "VALIDATION_ERROR",
-                    category: "validation",
-                    severity: "low",
-                  }),
-                },
-              ],
-            };
-          }
-          const content = await enrichCompany(client, parsed.data);
-          return { content: [content] };
+          if (!parsed.success) return validationErrorResult(parsed.error.message);
+          return toCoreCallResult(await enrichCompany(client, parsed.data));
         }
 
         case "bulk_enrich_company": {
           const parsed = BulkEnrichCompanySchema.safeParse(args);
-          if (!parsed.success) {
-            return {
-              content: [
-                {
-                  type: "text",
-                  text: formatErrorText({
-                    message: `Invalid arguments: ${parsed.error.message}`,
-                    code: "VALIDATION_ERROR",
-                    category: "validation",
-                    severity: "low",
-                  }),
-                },
-              ],
-            };
-          }
-          const content = await bulkEnrichCompany(client, parsed.data);
-          return { content: [content] };
+          if (!parsed.success) return validationErrorResult(parsed.error.message);
+          return toCoreCallResult(await bulkEnrichCompany(client, parsed.data));
         }
 
         case "search_person": {
           const parsed = SearchPersonSchema.safeParse(args);
-          if (!parsed.success) {
-            return {
-              content: [
-                {
-                  type: "text",
-                  text: formatErrorText({
-                    message: `Invalid arguments: ${parsed.error.message}`,
-                    code: "VALIDATION_ERROR",
-                    category: "validation",
-                    severity: "low",
-                  }),
-                },
-              ],
-            };
-          }
-          const content = await searchPerson(client, parsed.data);
-          return { content: [content] };
+          if (!parsed.success) return validationErrorResult(parsed.error.message);
+          return toCoreCallResult(await searchPerson(client, parsed.data));
         }
 
         case "search_company": {
           const parsed = SearchCompanySchema.safeParse(args);
-          if (!parsed.success) {
-            return {
-              content: [
-                {
-                  type: "text",
-                  text: formatErrorText({
-                    message: `Invalid arguments: ${parsed.error.message}`,
-                    code: "VALIDATION_ERROR",
-                    category: "validation",
-                    severity: "low",
-                  }),
-                },
-              ],
-            };
-          }
-          const content = await searchCompany(client, parsed.data);
-          return { content: [content] };
+          if (!parsed.success) return validationErrorResult(parsed.error.message);
+          return toCoreCallResult(await searchCompany(client, parsed.data));
         }
 
         case "enrich_waterfall": {
           const parsed = EnrichWaterfallSchema.safeParse(args);
-          if (!parsed.success) {
-            return {
-              content: [
-                {
-                  type: "text",
-                  text: formatErrorText({
-                    message: `Invalid arguments: ${parsed.error.message}`,
-                    code: "VALIDATION_ERROR",
-                    category: "validation",
-                    severity: "low",
-                  }),
-                },
-              ],
-            };
-          }
-          const content = await enrichWaterfall(client, parsed.data);
-          return { content: [content] };
+          if (!parsed.success) return validationErrorResult(parsed.error.message);
+          return toCoreCallResult(await enrichWaterfall(client, parsed.data));
         }
 
         case "get_waterfall_status": {
           const parsed = GetWaterfallStatusSchema.safeParse(args);
-          if (!parsed.success) {
-            return {
-              content: [
-                {
-                  type: "text",
-                  text: formatErrorText({
-                    message: `Invalid arguments: ${parsed.error.message}`,
-                    code: "VALIDATION_ERROR",
-                    category: "validation",
-                    severity: "low",
-                  }),
-                },
-              ],
-            };
-          }
-          const content = await getWaterfallStatus(client, parsed.data);
-          return { content: [content] };
+          if (!parsed.success) return validationErrorResult(parsed.error.message);
+          return toCoreCallResult(await getWaterfallStatus(client, parsed.data));
         }
 
         case "get_account_info": {
@@ -398,20 +294,16 @@ export function createMCPServer(apiKey: string, serverConfig: ServerConfig, publ
           } catch (err) {
             const error = buildUnexpectedError(err);
             logger.error("get_account_info: network error", { error });
-            return { content: [{ type: "text", text: formatErrorText(error) }] };
+            return { isError: true, content: [{ type: "text", text: formatErrorText(error) }] };
           }
 
           if (response.error) {
             return {
+              isError: true,
               content: [
                 {
                   type: "text",
-                  text: formatErrorText({
-                    message: "Failed to retrieve account information. Check your API key.",
-                    code: response.error_code ?? "UNKNOWN",
-                    category: "configuration",
-                    severity: "high",
-                  }),
+                  text: formatErrorText(buildApiError(response.error_code ?? "UNKNOWN")),
                 },
               ],
             };
@@ -424,6 +316,7 @@ export function createMCPServer(apiKey: string, serverConfig: ServerConfig, publ
 
         default:
           return {
+            isError: true,
             content: [
               {
                 type: "text",
@@ -440,7 +333,7 @@ export function createMCPServer(apiKey: string, serverConfig: ServerConfig, publ
     } catch (err) {
       const error = buildUnexpectedError(err);
       logger.error(`Tool ${name} threw unexpectedly`, { error });
-      return { content: [{ type: "text", text: formatErrorText(error) }] };
+      return { isError: true, content: [{ type: "text", text: formatErrorText(error) }] };
     }
   });
 

@@ -109,8 +109,19 @@ describe("waterfall tool registration", () => {
       expect(fetch.mock.calls[0][1].headers["X-KEY"]).toBe("user-key");
 
       const invalid = await client.callTool({ name: "get_waterfall_status", arguments: {} });
+      expect(invalid.isError).toBe(true);
       expect(JSON.parse((invalid.content as Array<{ text: string }>)[0].text).error.code).toBe("VALIDATION_ERROR");
       expect(fetch).toHaveBeenCalledOnce();
+
+      fetch.mockResolvedValueOnce(new Response(JSON.stringify({ error: true, error_code: "JOB_NOT_FOUND" })));
+      const missing = await client.callTool({ name: "get_waterfall_status", arguments: { job_id: "6747b2f0c9e1a4d3f2b18e55" } });
+      expect(missing.isError).toBe(true);
+      expect(JSON.parse((missing.content as Array<{ text: string }>)[0].text).error.code).toBe("JOB_NOT_FOUND");
+
+      fetch.mockResolvedValueOnce(new Response(JSON.stringify({ error: true, error_code: "NO_MATCH" })));
+      const notFound = await client.callTool({ name: "enrich_person", arguments: { email: "nobody@example.com" } });
+      expect(notFound.isError).not.toBe(true);
+      expect(JSON.parse((notFound.content as Array<{ text: string }>)[0].text).error.code).toBe("NO_MATCH");
     } finally {
       await client.close();
       await server.close();
