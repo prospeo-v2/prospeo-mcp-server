@@ -127,6 +127,22 @@ const TOOLS: Tool[] = [
     annotations: { title: "Search Companies", readOnlyHint: true, destructiveHint: false, openWorldHint: true },
   },
   {
+    name: "get_account_info",
+    description:
+      "Check your Prospeo account status — credits remaining, plan name, renewal date, and team size. " +
+      "Free endpoint, does not consume credits. Useful to verify the API key works or check remaining quota.",
+    inputSchema: {
+      type: "object",
+      properties: {},
+      required: [],
+    },
+    annotations: { title: "Account Info", readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+  },
+];
+
+/** V3-only handwritten tools — exposed only when the backend advertises the V3 public tool catalog. */
+const V3_WATERFALL_TOOLS: Tool[] = [
+  {
     name: "enrich_waterfall",
     description:
       "Find ONE person's verified EMAIL or MOBILE with the waterfall: Prospeo's own data first, then the team's configured providers (set in the Prospeo dashboard) until one returns a verified value. " +
@@ -145,18 +161,6 @@ const TOOLS: Tool[] = [
       "QUEUED/RUNNING include retry_after_seconds; COMPLETED includes found, value and credits_charged; FAILED includes failure_reason and credits_charged.",
     inputSchema: zodToJsonSchema(GetWaterfallStatusSchema) as Tool["inputSchema"],
     annotations: { title: "Waterfall Job Status", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-  },
-  {
-    name: "get_account_info",
-    description:
-      "Check your Prospeo account status — credits remaining, plan name, renewal date, and team size. " +
-      "Free endpoint, does not consume credits. Useful to verify the API key works or check remaining quota.",
-    inputSchema: {
-      type: "object",
-      properties: {},
-      required: [],
-    },
-    annotations: { title: "Account Info", readOnlyHint: true, destructiveHint: false, openWorldHint: false },
   },
 ];
 
@@ -215,9 +219,11 @@ export function createMCPServer(apiKey: string, serverConfig: ServerConfig, publ
   // List tools handler
   // ---------------------------------------------------------------------------
 
+  const v3Available = publicTools.length > 0;
+
   server.setRequestHandler(ListToolsRequestSchema, async () => {
     logger.debug("ListTools requested");
-    return { tools: [...TOOLS, ...publicTools.map(binding => binding.tool)] };
+    return { tools: [...TOOLS, ...(v3Available ? V3_WATERFALL_TOOLS : []), ...publicTools.map(binding => binding.tool)] };
   });
 
   // ---------------------------------------------------------------------------
@@ -276,12 +282,44 @@ export function createMCPServer(apiKey: string, serverConfig: ServerConfig, publ
         }
 
         case "enrich_waterfall": {
+          if (!v3Available) {
+            return {
+              isError: true,
+              content: [
+                {
+                  type: "text",
+                  text: formatErrorText({
+                    message: `Unknown tool: ${name}`,
+                    code: "UNKNOWN_TOOL",
+                    category: "validation",
+                    severity: "low",
+                  }),
+                },
+              ],
+            };
+          }
           const parsed = EnrichWaterfallSchema.safeParse(args);
           if (!parsed.success) return validationErrorResult(parsed.error.message);
           return toCoreCallResult(await enrichWaterfall(client, parsed.data));
         }
 
         case "get_waterfall_status": {
+          if (!v3Available) {
+            return {
+              isError: true,
+              content: [
+                {
+                  type: "text",
+                  text: formatErrorText({
+                    message: `Unknown tool: ${name}`,
+                    code: "UNKNOWN_TOOL",
+                    category: "validation",
+                    severity: "low",
+                  }),
+                },
+              ],
+            };
+          }
           const parsed = GetWaterfallStatusSchema.safeParse(args);
           if (!parsed.success) return validationErrorResult(parsed.error.message);
           return toCoreCallResult(await getWaterfallStatus(client, parsed.data));

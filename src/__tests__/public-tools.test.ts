@@ -152,7 +152,7 @@ describe("MCP registration", () => {
     const [a, b] = InMemoryTransport.createLinkedPair();
     await server.connect(b); await client.connect(a);
     try {
-      expect((await client.listTools()).tools).toHaveLength(10);
+      expect((await client.listTools()).tools).toHaveLength(8);
       await client.callTool({ name: "get_account_info", arguments: {} });
       expect(fetch).toHaveBeenCalledOnce();
       expect(fetch.mock.calls[0][0]).toBe("https://api.example.test/account-information");

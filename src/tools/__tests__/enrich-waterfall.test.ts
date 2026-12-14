@@ -87,11 +87,52 @@ describe("get_waterfall_status", () => {
   });
 });
 
+import { compilePublicTools } from "../../public-tools.js";
+
+const v3PublicTools = compilePublicTools({
+  schemaVersion: 1,
+  tools: [
+    {
+      name: "invoice_list",
+      description: "Read invoices.",
+      inputSchema: { type: "object", additionalProperties: false, properties: {} },
+      endpoint: { method: "POST", path: "/api/v2/tools/invoice-list" },
+    },
+  ],
+});
+
 describe("waterfall tool registration", () => {
-  it("lists both tools without the dynamic catalog, marks only the start as a paid effect, and calls the root routes with the caller's key", async () => {
-    const fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify({ error: false, job_id: "job-9", status: "QUEUED" })));
+  it("hides both waterfall tools when the V3 public catalog is unavailable (V2 backend)", async () => {
+    const fetch = vi.fn();
     vi.stubGlobal("fetch", fetch);
     const server = createMCPServer("user-key", config);
+    const client = new Client({ name: "test", version: "1" });
+    const [a, b] = InMemoryTransport.createLinkedPair();
+    await server.connect(b);
+    await client.connect(a);
+    try {
+      const names = (await client.listTools()).tools.map(tool => tool.name);
+      expect(names).not.toContain("enrich_waterfall");
+      expect(names).not.toContain("get_waterfall_status");
+
+      const blockedStart = await client.callTool({ name: "enrich_waterfall", arguments: { type: "EMAIL", email: "j@acme.com" } });
+      expect(blockedStart.isError).toBe(true);
+      expect(JSON.parse((blockedStart.content as Array<{ text: string }>)[0].text).error.code).toBe("UNKNOWN_TOOL");
+
+      const blockedStatus = await client.callTool({ name: "get_waterfall_status", arguments: { job_id: "6747b2f0c9e1a4d3f2b18e55" } });
+      expect(blockedStatus.isError).toBe(true);
+      expect(JSON.parse((blockedStatus.content as Array<{ text: string }>)[0].text).error.code).toBe("UNKNOWN_TOOL");
+      expect(fetch).not.toHaveBeenCalled();
+    } finally {
+      await client.close();
+      await server.close();
+    }
+  });
+
+  it("lists both tools when the V3 public catalog is loaded, marks only the start as a paid effect, and calls the root routes with the caller's key", async () => {
+    const fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify({ error: false, job_id: "job-9", status: "QUEUED" })));
+    vi.stubGlobal("fetch", fetch);
+    const server = createMCPServer("user-key", config, v3PublicTools);
     const client = new Client({ name: "test", version: "1" });
     const [a, b] = InMemoryTransport.createLinkedPair();
     await server.connect(b);
